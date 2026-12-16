@@ -12,11 +12,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.replaceChildren();
+      const defaultOption = document.createElement("option");
+      defaultOption.value = "";
+      defaultOption.textContent = "-- Select an activity --";
+      activitySelect.appendChild(defaultOption);
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
         const activityCard = document.createElement("div");
         activityCard.className = "activity-card";
+        activityCard.dataset.activity = name;
+        activityCard.dataset.maxParticipants = details.max_participants;
 
         const spotsLeft = details.max_participants - details.participants.length;
 
@@ -27,6 +34,15 @@ document.addEventListener("DOMContentLoaded", () => {
           <p><strong>Availability:</strong> ${spotsLeft} spots left</p>
         `;
 
+        const participantsHeading = document.createElement("h5");
+        participantsHeading.className = "participants-heading";
+        participantsHeading.textContent = "Participants";
+
+        const participantsList = document.createElement("ul");
+        participantsList.className = "participants-list";
+        renderParticipants(participantsList, details.participants, name);
+
+        activityCard.append(participantsHeading, participantsList);
         activitiesList.appendChild(activityCard);
 
         // Add option to select dropdown
@@ -39,6 +55,78 @@ document.addEventListener("DOMContentLoaded", () => {
       activitiesList.innerHTML = "<p>Failed to load activities. Please try again later.</p>";
       console.error("Error fetching activities:", error);
     }
+  }
+
+  function renderParticipants(list, participants, activityName) {
+    list.replaceChildren();
+
+    if (participants.length === 0) {
+      const emptyItem = document.createElement("li");
+      emptyItem.className = "empty";
+      emptyItem.textContent = "No one signed up yet";
+      list.appendChild(emptyItem);
+      return;
+    }
+
+    participants.forEach((participant) => {
+      const item = document.createElement("li");
+      item.className = "participant";
+
+      const participantEmail = document.createElement("span");
+      participantEmail.className = "participant-email";
+      participantEmail.textContent = participant;
+
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "delete-participant delete-button delete-icon";
+      deleteButton.textContent = "🗑";
+      deleteButton.title = `Unregister ${participant}`;
+      deleteButton.setAttribute("aria-label", `Unregister ${participant}`);
+      deleteButton.dataset.participant = participant;
+
+      deleteButton.addEventListener("click", async () => {
+        try {
+          const response = await fetch(
+            `/activities/${encodeURIComponent(activityName)}/unregister?email=${encodeURIComponent(participant)}`,
+            { method: "DELETE" }
+          );
+          const result = await response.json();
+
+          if (!response.ok) {
+            messageDiv.textContent = result.detail || "Failed to unregister participant";
+            messageDiv.className = "error";
+            messageDiv.classList.remove("hidden");
+            return;
+          }
+
+          const remainingParticipants = [...list.querySelectorAll(".participant")]
+            .map((participantItem) => participantItem.querySelector(".participant-email").textContent)
+            .filter((email) => email !== participant);
+          renderParticipants(list, remainingParticipants, activityName);
+
+          const activityCard = list.closest(".activity-card");
+          if (activityCard) {
+            const availability = activityCard.querySelector("p:nth-of-type(3)");
+            if (availability) {
+              const spots = activityCard.dataset.maxParticipants - remainingParticipants.length;
+              availability.innerHTML = `<strong>Availability:</strong> ${spots} spots left`;
+            }
+          }
+
+          messageDiv.textContent = result.message;
+          messageDiv.className = "success";
+          messageDiv.classList.remove("hidden");
+        } catch (error) {
+          messageDiv.textContent = "Failed to unregister participant.";
+          messageDiv.className = "error";
+          messageDiv.classList.remove("hidden");
+          console.error("Error unregistering participant:", error);
+        }
+      });
+
+      item.append(participantEmail, deleteButton);
+      list.appendChild(item);
+    });
   }
 
   // Handle form submission
@@ -61,6 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (response.ok) {
         messageDiv.textContent = result.message;
         messageDiv.className = "success";
+        await fetchActivities();
         signupForm.reset();
       } else {
         messageDiv.textContent = result.detail || "An error occurred";
